@@ -1,0 +1,54 @@
+{
+  "name": "@yongsk0066/geulzip",
+  "version": "0.1.0-alpha.1",
+  "description": "Build per-page WOFF2 subsets for static Astro sites.",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yongsk0066/geulzip.git"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "packageManager": "pnpm@12.31.0",
+  "files": [
+    "dist",
+    "scripts/install-browsers.mjs",
+    "licenses",
+    "docs",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "geulzip": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "pnpm build:native && tsc -p tsconfig.json",
+    "setup:tools": "node scripts/install-browsers.mjs",
+    "check": "tsc -p tsconfig.json --noEmit && prettier --check src test scripts README.md docs engine/rust/README.md && cargo fmt --manifest-path engine/rust/Cargo.toml --check",
+    "test": "pnpm build && pnpm test:native && cargo build --manifest-path engine/rust/Cargo.toml --locked --release --example fixture && node --test test/*.test.mjs",
+    "audit:output": "node dist/cli.js audit",
+    "format": "prettier --write src test scripts README.md docs engine/rust/README.md && cargo fmt --manifest-path engine/rust/Cargo.toml",
+    "prepack": "pnpm build && node scripts/notices.mjs",
+    "build:native": "node scripts/build-native.mjs",
+    "test:native": "cargo test --manifest-path engine/rust/Cargo.toml --locked --release",
+    "test:package": "cargo build --manifest-path engine/rust/Cargo.toml --locked --release --example fixture && pnpm pack --pack-destination artifacts && node test/package.mjs"
+  },
+  "dependencies": {
+    "parse5": "8.1.1",
+    "playwright": "1.66.1",
+    "postcss": "8.5.35"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.1.2",
+    "prettier": "3.10.3"
+  }
+}
