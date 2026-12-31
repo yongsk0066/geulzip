@@ -56,7 +56,12 @@ try {
       dependencies: { [name]: "file:./package.tgz" },
     }),
   );
-  command("pnpm", ["install", "--offline", "--ignore-scripts", "--reporter=silent"]);
+  // A frozen checkout populates pnpm's store but can skip registry metadata.
+  // Resolve the consumer once, then install from its lockfile with no network.
+  const install = ["install", "--ignore-scripts", "--reporter=silent"];
+  command("pnpm", [...install, "--prefer-offline", "--no-frozen-lockfile"]);
+  await rm(here("node_modules"), { recursive: true });
+  command("pnpm", [...install, "--offline", "--frozen-lockfile"]);
   const pkg = await realpath(here("node_modules/" + name));
   assert.ok(pkg.startsWith(tmp + path.sep), "installed package outside disposable project");
   const binary = path.join(pkg, "dist/native/geulzip-rust");
