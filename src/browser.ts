@@ -83,6 +83,37 @@ export function trackFonts(page: Page) {
   return { requests, errors };
 }
 
+// Astro's metric fallbacks reference system fonts such as Arial. A missing
+// local face is normal on Linux. Never exempt a family with a URL source.
+export function rejectedFonts(page: Page) {
+  return page.evaluate(() => {
+    const name = (value: string) => value.trim().replace(/^['"]|['"]$/g, "");
+    const failed = [...document.fonts].filter((f) => f.status === "error").map((f) => f.family);
+    if (!failed.length) return [];
+    const local = new Set<string>(),
+      web = new Set<string>();
+    function inspect(rules: CSSRuleList) {
+      for (const rule of rules) {
+        if (rule instanceof CSSFontFaceRule) {
+          const family = name(rule.style.getPropertyValue("font-family"));
+          const src = rule.style.getPropertyValue("src");
+          const sources = /^local\([^()]*\)(?:\s*,\s*local\([^()]*\))*$/i.test(src) ? local : web;
+          sources.add(family);
+        } else if (rule instanceof CSSGroupingRule) inspect(rule.cssRules);
+      }
+    }
+    for (const sheet of document.styleSheets) {
+      try {
+        inspect(sheet.cssRules);
+      } catch {
+        // An unreadable sheet cannot prove that the failed face is local.
+        return failed;
+      }
+    }
+    return [...new Set(failed.filter((f) => !local.has(name(f)) || web.has(name(f))))].sort();
+  });
+}
+
 export function sameLayout(a: Layout, b: Layout) {
   return (
     a.width === b.width &&
@@ -134,9 +165,7 @@ export async function observe(
       );
     }
     if (errors.size) throw Error("Font response error: " + [...errors].join(", "));
-    const rejected = await page.evaluate(() =>
-      [...document.fonts].filter((f) => f.status === "error").map((f) => f.family),
-    );
+    const rejected = await rejectedFonts(page);
     if (rejected.length) throw Error("Rejected font: " + rejected.join(", "));
     result.requested = [...requests].sort();
     return result;

@@ -9,7 +9,7 @@ import { audit, build, verify } from "../dist/index.js";
 import { planPage } from "../dist/astro.js";
 import { assetRoot, normalize, resolveAsset, resolveArticle } from "../dist/paths.js";
 import { serve } from "../dist/server.js";
-import { openPage, ready, settled, trackFonts } from "../dist/browser.js";
+import { openPage, ready, rejectedFonts, settled, trackFonts } from "../dist/browser.js";
 
 const property = "--body-font";
 const url = "/_astro/fixture.woff2";
@@ -74,6 +74,50 @@ test("changes only the target family, preserves its fallback and replaces the pr
   assert.ok(output.includes('font-family:"Subset"'));
   assert.ok(output.indexOf("U+AC00-D7A3") < output.indexOf("/s.woff2"));
   assert.ok(output.includes("/license.txt"));
+});
+
+test("a missing system fallback is optional, a broken web font still fails", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await openPage(browser, 390);
+    await page.setContent(
+      '<style>@font-face{font-family:Optional;src:local("Geulzip Absent Font 4728")}' +
+        "body{font-family:Optional,sans-serif}</style>text",
+    );
+    await settled(page);
+    assert.equal(await page.evaluate(() => [...document.fonts][0].status), "error");
+    assert.deepEqual(await rejectedFonts(page), []);
+    await page.addStyleTag({
+      content:
+        '@font-face{font-family:Broken;src:local("Geulzip Absent Font 4728"),url(data:font/woff2;base64,AAAA)}body{font-family:Broken,sans-serif}',
+    });
+    await settled(page);
+    assert.deepEqual(await rejectedFonts(page), ["Broken"]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("verifies unsized lazy images even below the loading threshold", async (t) => {
+  const c = await prepare(t);
+  c.articles = [{ url: "/one/" }];
+  c.widths = [390];
+  await mkdir(path.join(c.input, "_astro"));
+  await writeFile(c.license, "Test fixture license");
+  writeFixture(resolveAsset(c.input, url));
+  await writeFile(
+    path.join(c.input, "image.svg"),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="123"/>',
+  );
+  await page(
+    c,
+    "/one/",
+    '한글 office<span style="display:block;height:12000px"></span><img style="display:block" src="/image.svg" loading="lazy">',
+  );
+  await build(c);
+  const { ref, target } = (await verify(c)).results[0].frames[0];
+  assert.ok(ref.frame.bodyHeight >= 12123);
+  assert.equal(target.frame.bodyHeight, ref.frame.bodyHeight);
 });
 
 test("keeps the primary face last for ink skipping on links with an unused tail", () => {
@@ -294,10 +338,7 @@ test(
             await settled(p);
             assert(log.requests.has(url));
           }
-          assert.equal(
-            await p.evaluate(() => [...document.fonts].some((f) => f.status === "error")),
-            false,
-          );
+          assert.deepEqual(await rejectedFonts(p), []);
         } finally {
           await p.context().close();
           s.close();

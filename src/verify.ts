@@ -2,7 +2,15 @@ import path from "node:path";
 import { inspectFonts } from "./audit.js";
 import { readFile } from "node:fs/promises";
 import { chromium, firefox, webkit, type Browser } from "playwright";
-import { layout, openPage, ready, sameLayout, settled, trackFonts } from "./browser.js";
+import {
+  layout,
+  openPage,
+  ready,
+  rejectedFonts,
+  sameLayout,
+  settled,
+  trackFonts,
+} from "./browser.js";
 import {
   assetRoot,
   atomic,
@@ -170,11 +178,22 @@ async function visit(
       await page.clock.runFor(180);
       await settled(page);
     }
-    await page.evaluate(async () => {
-      await Promise.allSettled(
-        [...document.images].filter((i) => i.complete && i.naturalWidth > 0).map((i) => i.decode()),
-      );
-    });
+    await page.evaluate(async (selector) => {
+      // A different font load order can move an unsized gallery across
+      // the lazy-load threshold. Resolve its dimensions on both sides.
+      const pending = [...document.images].filter((image) => {
+        if (
+          image.loading === "lazy" &&
+          !image.matches("[width][height]") &&
+          document.querySelector(selector)?.contains(image)
+        ) {
+          image.loading = "eager";
+          return true;
+        }
+        return image.complete && image.naturalWidth > 0;
+      });
+      await Promise.allSettled(pending.map((image) => image.decode()));
+    }, content);
     let frame = await layout(page, content, row.verificationClock === "virtual");
     const settling = [frame.digest];
     if (row.verificationClock === "virtual") {
@@ -218,11 +237,7 @@ async function visit(
     const errors = [...traffic.errors].filter(
       (x) => x.startsWith(assetRoot) || sources.some(([, s]) => s.url === x),
     );
-    const failedFamilies = await page.evaluate(() =>
-      [
-        ...new Set([...document.fonts].filter((f) => f.status === "error").map((f) => f.family)),
-      ].sort(),
-    );
+    const failedFamilies = await rejectedFonts(page);
     const relevant = (family: string) =>
       family.includes("Geulzip-") ||
       families.some((f) => family.replace(/^['"]|['"]$/g, "") === f.family);
